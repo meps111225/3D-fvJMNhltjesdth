@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Brawl Stars Mini - 15位英雄全集合</title>
+    <style>
+        body { margin: 0; padding: 0; background-color: #1a1a1a; color: white; font-family: 'Segoe UI', sans-serif; overflow: hidden; width: 100vw; height: 100vh; display: flex; touch-action: none; }
+        #game-container { position: relative; width: 100%; height: 100%; background-color: #2ecc71; overflow: hidden; }
+        canvas { display: block; }
+        #ui-layer { position: absolute; top: 10px; left: 10px; pointer-events: none; width: calc(100% - 20px); display: flex; justify-content: space-between; z-index: 20; }
+        .stat-box { background: rgba(0, 0, 0, 0.7); padding: 5px 15px; border-radius: 20px; border: 2px solid #fff; font-weight: bold; margin-bottom: 5px; }
+        #score-container { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; text-align: center; }
+        .score-box { background: rgba(0, 0, 0, 0.85); padding: 8px 25px; border-radius: 30px; border: 3px solid #f1c40f; font-size: 22px; color: #f1c40f; font-weight: bold; }
+        #item-notif { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); font-size: 28px; font-weight: bold; color: #f1c40f; text-shadow: 3px 3px #000; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 50; text-align: center; width: 80%; }
+        #super-btn { position: absolute; bottom: 40px; right: 40px; width: 90px; height: 90px; background: #f1c40f; border: 5px solid #fff; border-radius: 50%; display: flex; justify-content: center; align-items: center; color: #333; font-weight: bold; cursor: pointer; z-index: 30; transition: 0.2s; user-select: none; }
+        #super-btn.disabled { background: #7f8c8d; opacity: 0.5; transform: scale(0.8); }
+        #msg-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; align-items: center; z-index: 100; overflow-y: auto; padding: 40px 0; }
+        .char-selection { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 15px; width: 90%; max-width: 900px; margin-top: 20px; padding-bottom: 50px; }
+        .char-card { background: #34495e; border: 4px solid #2c3e50; border-radius: 15px; padding: 15px; cursor: pointer; text-align: center; transition: 0.2s; }
+        .char-card:hover { transform: translateY(-5px); border-color: #f1c40f; background: #3e5871; }
+        .char-icon { font-size: 30px; margin-bottom: 8px; background: rgba(255,255,255,0.1); width: 60px; height: 60px; line-height: 60px; border-radius: 50%; margin-left: auto; margin-right: auto; }
+        #heal-cd-ui { position: absolute; bottom: 20px; left: 20px; background: rgba(0,0,0,0.7); padding: 10px; border-radius: 10px; border: 1px solid #2ecc71; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="item-notif">獲得道具！</div>
+        <div id="score-container">
+            <div class="score-box">積分: <span id="current-score">0</span></div>
+        </div>
+        <div id="ui-layer">
+            <div>
+                <div class="stat-box" style="color: #ff7675;">❤️ 生命: <span id="lives">10</span></div>
+                <div class="stat-box" style="color: #55efc4;">⚔️ 擊殺: <span id="kills">0</span></div>
+            </div>
+            <div class="stat-box" style="color: #f1c40f;">⚡ 超能: <span id="super-percent">0</span>%</div>
+        </div>
+        <div id="heal-cd-ui"> [1] 醫療包 <div style="width:100px; height:8px; background:#333; margin-top:4px; border-radius:4px;"><div id="heal-bar-fill" style="width:100%; height:100%; background:#2ecc71;"></div></div> </div>
+        <div id="super-btn" class="disabled">超級技能</div>
+        <div id="msg-overlay">
+            <h1 style="color:#f1c40f">荒野英雄：全軍出擊</h1>
+            <p>打爆寶箱 🎁 解鎖 🏎️ 碰碰車！0.5秒跑一公里！</p>
+            <div class="char-selection" id="selection-area"></div>
+            <div id="final-score-display" class="hidden" style="text-align:center; margin-top:30px;">
+                <h2 id="end-title">遊戲結束</h2>
+                <button style="padding:15px 40px; font-size:20px; cursor:pointer" onclick="location.reload()">重新開始</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const AudioEngine = {
+        ctx: null, init() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+        play(freq, type, dur, vol) {
+            if (!this.ctx) return;
+            const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+            o.type = type; o.frequency.setValueAtTime(freq, this.ctx.currentTime);
+            g.gain.setValueAtTime(vol, this.ctx.currentTime); g.gain.linearRampToValueAtTime(0, this.ctx.currentTime + dur);
+            o.connect(g); g.connect(this.ctx.destination); o.start(); o.stop(this.ctx.currentTime + dur);
+        }
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // 擴充至 15 位英雄
+    const ROSTER = [
+        { id: 'spike', name: '史派克', hp: 2400, speed: 4.5, icon: '🌵', color: '#55efc4', attack: 'cactus', damage: 560, atkCD: 40 },
+        { id: 'tara', name: '塔拉', hp: 3200, speed: 4.8, icon: '🔮', color: '#a29bfe', attack: 'cards', damage: 420, atkCD: 35 },
+        { id: 'mike', name: '麥克', hp: 2800, speed: 4.6, icon: '🧨', color: '#ff7675', attack: 'dynamite', damage: 800, atkCD: 50 },
+        { id: 'nami', name: '奈米', hp: 3800, speed: 5.0, icon: '🛰️', color: '#74b9ff', attack: 'drone', damage: 300, atkCD: 20 },
+        { id: 'volt', name: '閃電', hp: 3000, speed: 5.8, icon: '⚡', color: '#ffeaa7', attack: 'bolt', damage: 280, atkCD: 12 },
+        { id: 'gale', name: '小風', hp: 4000, speed: 4.8, icon: '❄️', color: '#74b9ff', attack: 'snowball', damage: 450, atkCD: 20 },
+        { id: 'sirius', name: '西里烏斯', hp: 4800, speed: 5.5, icon: '👊', color: '#fdcb6e', attack: 'punch', damage: 650, atkCD: 25 },
+        { id: 'piper', name: '小佩', hp: 2800, speed: 4.6, icon: '☂️', color: '#ff9ff3', attack: 'snipe', damage: 1800, atkCD: 65 },
+        { id: 'kenji', name: '賢治', hp: 5000, speed: 5.2, icon: '🍣', color: '#ff4d4d', attack: 'kenji_slash', damage: 900, atkCD: 35 },
+        { id: 'crow', name: '鴉', hp: 2800, speed: 5.8, icon: '🔪', color: '#f1c40f', attack: 'poison', damage: 350, atkCD: 15 },
+        { id: 'shelly', name: '謝利', hp: 4200, speed: 4.8, icon: '🔫', color: '#9b59b6', attack: 'spread', damage: 320, atkCD: 22 },
+        { id: 'leon', name: '里昂', hp: 3500, speed: 5.4, icon: '🦎', color: '#2ecc71', attack: 'multi_blade', damage: 500, atkCD: 18 },
+        { id: 'mortis', name: '莫提斯', hp: 4200, speed: 5.4, icon: '🦇', color: '#8e44ad', attack: 'dash_hit', damage: 950, atkCD: 40 },
+        { id: 'poco', name: '波可', hp: 4500, speed: 4.8, icon: '🎸', color: '#f39c12', attack: 'wave', damage: 750, atkCD: 28 },
+        { id: 'colt', name: '柯爾特', hp: 3200, speed: 5.0, icon: '🤠', color: '#3498db', attack: 'rapid', damage: 380, atkCD: 30 }
+    ];
+
+    let player, enemies = [], bullets = [], crates = [], particles = [];
+    let gameRunning = false, score = 0, kills = 0, playerLives = 10, superCharge = 0;
+    let camera = { x: 0, y: 0 }, mouse = { x: 0, y: 0 }, keys = {};
+    let atkCDTimer = 0, healCDTimer = 0;
+    const MAX_HEAL_CD = 480;
+
+    let powerState = { bumper: 0, doubleDmg: 0, shield: false };
+
+    function showNotif(text) {
+        const el = document.getElementById('item-notif');
+        el.innerText = text; el.style.opacity = 1;
+        setTimeout(() => el.style.opacity = 0, 2000);
+    }
+
+    function setupMenu() {
+        const area = document.getElementById('selection-area');
+        area.innerHTML = '';
+        ROSTER.forEach(h => {
+            const card = document.createElement('div');
+            card.className = 'char-card';
+            card.innerHTML = `<div class="char-icon" style="background:${h.color}">${h.icon}</div><div style="font-size:14px;font-weight:bold">${h.name}</div>`;
+            card.onclick = () => startGame(h);
+            area.appendChild(card);
+        });
+    }
+
+    function startGame(hero) {
+        AudioEngine.init();
+        player = { ...hero, x: 0, y: 0, hp: hero.hp, maxHp: hero.hp, invul: 0, r: 25, currentSpeed: hero.speed };
+        enemies = []; bullets = []; crates = []; particles = [];
+        powerState = { bumper: 0, doubleDmg: 0, shield: false };
+        atkCDTimer = 0; healCDTimer = 0; score = 0; kills = 0; playerLives = 10; superCharge = 0;
+        document.getElementById('msg-overlay').classList.add('hidden');
+        gameRunning = true;
+        requestAnimationFrame(update);
+    }
+
+    function spawnCrate() {
+        const a = Math.random() * Math.PI * 2;
+        const d = 500 + Math.random() * 500;
+        crates.push({ x: player.x + Math.cos(a) * d, y: player.y + Math.sin(a) * d, r: 35, hp: 3000, maxHp: 3000, pulse: 0 });
+    }
+
+    function openCrate() {
+        const items = ['BUMPER', 'DOUBLE', 'HEAL', 'SHIELD'];
+        const item = items[Math.floor(Math.random() * items.length)];
+        AudioEngine.play(700, 'square', 0.4, 0.2);
+        
+        switch(item) {
+            case 'BUMPER':
+                powerState.bumper = 450;
+                showNotif("🏎️ 碰碰車！0.5秒跑一公里！\n無敵且衝撞秒殺！");
+                break;
+            case 'DOUBLE':
+                powerState.doubleDmg = 600;
+                showNotif("🚀 強化彈：攻擊力與體積大爆發！");
+                break;
+            case 'HEAL':
+                player.hp = player.maxHp;
+                showNotif("💉 全效醫療包：生命值完全恢復！");
+                break;
+            case 'SHIELD':
+                powerState.shield = true;
+                showNotif("🛡️ 能量護盾：抵擋一次致命傷害！");
+                break;
+        }
+    }
+
+    function fire(owner, isSuper = false) {
+        if (!gameRunning || (!isSuper && atkCDTimer > 0)) return;
+        const ang = Math.atan2((mouse.y + camera.y) - owner.y, (mouse.x + camera.x) - owner.x);
+        if (!isSuper) atkCDTimer = owner.atkCD;
+
+        const dmg = powerState.doubleDmg > 0 ? owner.damage * 2.5 : owner.damage;
+        const bSize = powerState.doubleDmg > 0 ? 20 : 10;
+
+        if (isSuper) {
+            superCharge = 0;
+            AudioEngine.play(200, 'sawtooth', 0.5, 0.2);
+            for(let i=0; i<24; i++) spawnBullet(owner, ang + (i*Math.PI*2/24), 16, dmg*2.5, 150, true, bSize*1.5);
+        } else {
+            AudioEngine.play(400, 'square', 0.1, 0.1);
+            switch(owner.attack) {
+                case 'cactus':
+                    spawnBullet(owner, ang, 14, dmg, 60, false, bSize, 'split');
+                    break;
+                case 'cards':
+                    for(let i=-1; i<=1; i++) spawnBullet(owner, ang + i*0.15, 16, dmg, 50, false, bSize, 'pierce');
+                    break;
+                case 'dynamite':
+                    spawnBullet(owner, ang, 12, dmg, 45, false, bSize*1.8, 'boom');
+                    break;
+                case 'spread':
+                    for(let i=-2; i<=2; i++) spawnBullet(owner, ang + i*0.2, 14, dmg, 35, false, bSize);
+                    break;
+                case 'rapid':
+                case 'bolt':
+                    const count = owner.id === 'bolt' ? 2 : 4;
+                    for(let i=0; i<count; i++) setTimeout(()=>spawnBullet(owner, ang, 22, dmg, 60, false, bSize), i*80);
+                    break;
+                default:
+                    spawnBullet(owner, ang, 18, dmg, 60, false, bSize);
+            }
+        }
+    }
+
+    function spawnBullet(owner, ang, spd, dmg, life, isSuper=false, r=8, type='normal') {
+        bullets.push({ x: owner.x, y: owner.y, vx: Math.cos(ang)*spd, vy: Math.sin(ang)*spd, dmg, life, r, color: isSuper?'#f1c40f':owner.color, type });
+    }
+
+    function update() {
+        if (!gameRunning) return;
+        if (atkCDTimer > 0) atkCDTimer--;
+        if (healCDTimer > 0) healCDTimer--;
+        
+        if (powerState.bumper > 0) {
+            powerState.bumper--;
+            player.currentSpeed = player.speed * 6; // 極速設定
+        } else {
+            player.currentSpeed = player.speed;
+        }
+        if (powerState.doubleDmg > 0) powerState.doubleDmg--;
+
+        document.getElementById('heal-bar-fill').style.width = (100 - (healCDTimer/MAX_HEAL_CD*100)) + '%';
+
+        // 玩家控制
+        if (keys['KeyW']) player.y -= player.currentSpeed;
+        if (keys['KeyS']) player.y += player.currentSpeed;
+        if (keys['KeyA']) player.x -= player.currentSpeed;
+        if (keys['KeyD']) player.x += player.currentSpeed;
+        if (keys['Digit1']) { 
+            if(healCDTimer <= 0) {
+                player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.4);
+                healCDTimer = MAX_HEAL_CD;
+                AudioEngine.play(800, 'sine', 0.2, 0.2);
+            }
+        }
+
+        camera.x += (player.x - canvas.width/2 - camera.x) * 0.2;
+        camera.y += (player.y - canvas.height/2 - camera.y) * 0.2;
+
+        // 生成
+        if (enemies.length < 20 && Math.random() < 0.08) {
+            const a = Math.random()*Math.PI*2;
+            enemies.push({ x: player.x+Math.cos(a)*1000, y: player.y+Math.sin(a)*1000, hp: 1200, r: 24, speed: 3 });
+        }
+        if (crates.length < 5 && Math.random() < 0.01) spawnCrate();
+
+        // 敵人處理
+        enemies.forEach((en, i) => {
+            const ang = Math.atan2(player.y-en.y, player.x-en.x);
+            en.x += Math.cos(ang)*en.speed; en.y += Math.sin(ang)*en.speed;
+            
+            if (Math.hypot(player.x-en.x, player.y-en.y) < player.r + en.r) {
+                if (powerState.bumper > 0) {
+                    en.hp = 0; AudioEngine.play(200, 'sawtooth', 0.1, 0.2);
+                } else if (player.invul <= 0) {
+                    if (powerState.shield) { powerState.shield = false; player.invul = 60; showNotif("🛡️ 護盾已破碎！"); }
+                    else { player.hp -= 600; player.invul = 60; AudioEngine.play(100, 'sine', 0.2, 0.3); }
+                }
+            }
+            if (en.hp <= 0) { enemies.splice(i, 1); kills++; score += 100; superCharge = Math.min(100, superCharge + 12); }
+        });
+
+        // 子彈處理
+        bullets.forEach((b, bi) => {
+            b.x += b.vx; b.y += b.vy; b.life--;
+            
+            // 特殊效果：奈米浮游砲 (如果是英雄 Nami)
+            if (player.id === 'nami') {
+                const orbitAng = (Date.now() / 200) + bi;
+                // 此處簡化邏輯，若想做環繞需更複雜的狀態
+            }
+
+            // 撞擊敵人
+            enemies.forEach(en => {
+                if(Math.hypot(b.x-en.x, b.y-en.y) < b.r+en.r) {
+                    en.hp -= b.dmg;
+                    if (b.type === 'split') {
+                        for(let k=0; k<6; k++) spawnBullet({x:b.x, y:b.y, color:b.color}, k*Math.PI*2/6, 10, b.dmg/2, 20);
+                    }
+                    if (b.type !== 'pierce') b.life = 0;
+                }
+            });
+
+            // 打寶箱
+            crates.forEach((c, ci) => {
+                if (Math.hypot(b.x-c.x, b.y-c.y) < b.r + c.r) {
+                    c.hp -= b.dmg; b.life = 0;
+                    if (c.hp <= 0) { openCrate(); crates.splice(ci, 1); }
+                }
+            });
+
+            if (b.life <= 0) bullets.splice(bi, 1);
+        });
+
+        if (player.invul > 0) player.invul--;
+        if (player.hp <= 0) { playerLives--; player.hp = player.maxHp; if(playerLives <= 0) gameRunning = false; }
+
+        draw();
+        document.getElementById('lives').innerText = playerLives;
+        document.getElementById('kills').innerText = kills;
+        document.getElementById('current-score').innerText = score;
+        document.getElementById('super-percent').innerText = Math.floor(superCharge);
+        document.getElementById('super-btn').className = superCharge >= 100 ? '' : 'disabled';
+        requestAnimationFrame(update);
+    }
+
+    function draw() {
+        ctx.fillStyle = '#2ecc71'; ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.save(); ctx.translate(-camera.x, -camera.y);
+        
+        // 繪製寶箱
+        crates.forEach(c => {
+            c.pulse += 0.1; const s = 1 + Math.sin(c.pulse) * 0.08;
+            ctx.font = `${40 * s}px Arial`; ctx.textAlign = 'center';
+            ctx.fillText('🎁', c.x, c.y + 15);
+            ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(c.x-25, c.y-45, 50, 7);
+            ctx.fillStyle = '#f1c40f'; ctx.fillRect(c.x-25, c.y-45, (c.hp/c.maxHp)*50, 7);
+        });
+
+        enemies.forEach(en => { ctx.fillStyle = '#ff4757'; ctx.beginPath(); ctx.arc(en.x, en.y, en.r, 0, Math.PI*2); ctx.fill(); });
+        bullets.forEach(b => { ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI*2); ctx.fill(); });
+        
+        // 特效
+        if (powerState.shield) { ctx.strokeStyle = '#3498db'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(player.x, player.y, player.r + 8, 0, Math.PI*2); ctx.stroke(); }
+        if (powerState.bumper > 0) { 
+            ctx.strokeStyle = '#f1c40f'; ctx.setLineDash([12, 6]); ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(player.x, player.y, player.r + 14, 0, Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+            for(let i=1; i<=3; i++) {
+                ctx.globalAlpha = 0.4 - (i*0.1);
+                ctx.fillStyle = player.color; ctx.beginPath(); 
+                ctx.arc(player.x - (player.currentSpeed*i*2), player.y - (player.currentSpeed*i*2), player.r/(1+i*0.2), 0, Math.PI*2); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        // 玩家
+        ctx.globalAlpha = (player.invul > 0 && Math.floor(Date.now()/100)%2) ? 0.3 : 1;
+        ctx.fillStyle = player.color; ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '28px Arial'; ctx.textAlign = 'center';
+        ctx.fillText(powerState.bumper > 0 ? '🏎️' : player.icon, player.x, player.y+10);
+        ctx.globalAlpha = 1;
+
+        // 玩家 UI
+        ctx.fillStyle = '#000'; ctx.fillRect(player.x-30, player.y-50, 60, 8);
+        ctx.fillStyle = '#ff7675'; ctx.fillRect(player.x-30, player.y-50, (player.hp/player.maxHp)*60, 8);
+        if (atkCDTimer > 0) { ctx.fillStyle = '#fff'; ctx.fillRect(player.x-30, player.y-60, (atkCDTimer/player.atkCD)*60, 4); }
+        
+        ctx.restore();
+    }
+
+    window.onkeydown = e => keys[e.code] = true; window.onkeyup = e => keys[e.code] = false;
+    window.onmousemove = e => { mouse.x = e.clientX; mouse.y = e.clientY; };
+    window.onmousedown = () => fire(player);
+    document.getElementById('super-btn').onclick = () => { if(superCharge >= 100) fire(player, true); };
+    window.onresize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+    setupMenu();
+</script>
+</body>
+</html>
